@@ -30,8 +30,9 @@ public class RedisStoreTest extends Assert {
 
     @BeforeClass
     public static void startUp() throws LifecycleException {
+        String redisExecutable = System.getProperty("redis.test.executable", "/opt/homebrew/opt/redis/bin/redis-server");
         redisServer = RedisServer.builder()
-                          .redisExecProvider(RedisExecProvider.defaultProvider().override(OS.MAC_OS_X, "/opt/homebrew/opt/redis/bin/redis-server"))
+                          .redisExecProvider(RedisExecProvider.defaultProvider().override(OS.MAC_OS_X, redisExecutable))
                           .build();
         redisServer.start();
 

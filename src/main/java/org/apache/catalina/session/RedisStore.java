@@ -4,8 +4,8 @@ import org.apache.catalina.LifecycleException;
 import org.apache.catalina.Manager;
 import org.apache.catalina.Session;
 import org.apache.catalina.Store;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.apache.juli.logging.Log;
+import org.apache.juli.logging.LogFactory;
 import redis.clients.jedis.Jedis;
 import redis.clients.jedis.JedisPool;
 import redis.clients.jedis.JedisPoolConfig;
@@ -23,7 +23,7 @@ public class RedisStore extends StoreBase implements Store {
 	public static final byte[] DATA_FIELD = "data".getBytes();
 	public static final byte[] ID_FIELD = "id".getBytes();
 
-	private final Logger logger = LoggerFactory.getLogger(getClass());
+	private final Log logger = LogFactory.getLog(RedisStore.class);
 
 	/**
 	 * Redis Host
@@ -217,24 +217,25 @@ public class RedisStore extends StoreBase implements Store {
 					try {
 						Session session = sessionSerializationHelper.deserialize(hash.get(DATA_FIELD));
 
-						if (session != null) {
-							logger.info(String.format("Loaded session id %s In %d ms. Size (B): %d",
-									id,
-									System.currentTimeMillis() - start,
-									hash.get(DATA_FIELD).length));
-						} else {
-							logger.info(String.format("no session found to load for id %s", id));
+						if (logger.isDebugEnabled()) {
+							if (session != null) {
+								logger.debug(String.format("Loaded Redis session in %d ms. Size: %d B",
+										System.currentTimeMillis() - start,
+										hash.get(DATA_FIELD).length));
+							} else {
+								logger.debug("No Redis session found to load");
+							}
 						}
 
 						return session;
 					} catch (ClassNotFoundException | IOException e) {
-						logger.error( "Failed to deserialize session id " + id, e);
+						logger.error("Failed to deserialize Redis session", e);
 						return manager.createSession(id);
 					}
 				}
 			});
 		} catch (JedisConnectionException e) {
-			logger.error("Failed to load session id " + id, e);
+			logger.error("Failed to load Redis session", e);
 			return manager.createSession(id);
 		}
 	}
@@ -245,7 +246,7 @@ public class RedisStore extends StoreBase implements Store {
 			@Override
 			public Void invoke(Jedis jedis) {
 				jedis.del(id);
-				logger.info("Removed session id " + id);
+				logger.debug("Removed Redis session");
 				return null;
 			}
 		});
@@ -259,15 +260,15 @@ public class RedisStore extends StoreBase implements Store {
 		try {
 			hash = sessionSerializationHelper.serialize(session);
 		} catch (IOException e) {
-			logger.error(String.format("Unable to save session %s", session.getIdInternal()), e);
+			logger.error("Unable to serialize Redis session", e);
 			return;
 		}
 
 		int sessionSize = hash.get(DATA_FIELD).length;
 		if (sessionSize < sessionEmptyLimit) {
-			logger.debug(String.format("Session with id %s not saved since its size (%d B) is below sessionEmptyLimit",
-					session.getIdInternal(),
-					sessionSize));
+			if (logger.isDebugEnabled()) {
+				logger.debug(String.format("Skipped saving Redis session of %d B below sessionEmptyLimit", sessionSize));
+			}
 			return;
 		}
 
@@ -284,13 +285,14 @@ public class RedisStore extends StoreBase implements Store {
 				}
 			});
 
-			logger.info(String.format("Saved session with id %s In %d ms. Size: %d B",
-					session.getIdInternal(),
-					System.currentTimeMillis() - start,
-					sessionSize));
+			if (logger.isDebugEnabled()) {
+				logger.debug(String.format("Saved Redis session in %d ms. Size: %d B",
+						System.currentTimeMillis() - start,
+						sessionSize));
+			}
 
 		} catch (JedisConnectionException e) {
-			logger.error(String.format("Unable to save session %s", session.getIdInternal()), e);
+			logger.error("Unable to save Redis session", e);
 		}
 	}
 
@@ -315,6 +317,7 @@ public class RedisStore extends StoreBase implements Store {
 
 			jedisTemplate = new JedisTemplate(pool);
 		}
+		logger.debug("Initialized Redis session store");
 	}
 
 	@Override
@@ -328,8 +331,13 @@ public class RedisStore extends StoreBase implements Store {
 	private void setRedisSessionExpire(Session session, Jedis jedis) {
 		long expireAt = ((StandardSession) session).thisAccessedTime / 1000L + maxInactiveInterval;
 		jedis.expireAt(session.getIdInternal().getBytes(), expireAt);
-		logger.info(String.format("Expire session with id %s at: %s",
-				session.getIdInternal(),
-				expireDateFormat.format(new Date(expireAt * 1000L))));
+		if (logger.isDebugEnabled()) {
+			SimpleDateFormat formatter = expireDateFormat;
+			String expiration;
+			synchronized (formatter) {
+				expiration = formatter.format(new Date(expireAt * 1000L));
+			}
+			logger.debug("Set Redis session expiration to " + expiration);
+		}
 	}
 }

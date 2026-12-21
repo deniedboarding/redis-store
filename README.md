@@ -2,6 +2,8 @@
 
 This is a Redis Store for tomcat sessions. It uses Jedis (http://github.com/xetorthio/jedis) as the Redis Client.
 
+Redis Store 5.x targets Tomcat 10.1 and requires Java 11 or later.
+
 ## How do I use it?
 
 You can download the latests build at: 
